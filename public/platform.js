@@ -1,5 +1,5 @@
-// Ponte entre o app e o servidor: oferece claude.use('sample') e claude.use('downloads')
-// fora do claude.ai, chamando /api/generate no próprio domínio.
+// Ponte entre o app e o servidor fora do claude.ai: window.RoteiristaAPI.run(tarefa, entrada) chama
+// /api/generate no próprio domínio. O navegador envia só a tarefa estruturada; o prompt é montado no servidor.
 (() => {
   const KEY = 'cenaato-access';
   const getCode = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
@@ -56,7 +56,7 @@
       setCode(c);
       return call(body, opts, tries + 1);
     }
-    if (res.status === 429) throw err('Muitas chamadas seguidas. Espere um pouco e tente de novo.', 'rate_limited');
+    if (res.status === 429) { let m = ''; try { m = (await res.json()).error; } catch (e) {} throw err(m || 'Muitas chamadas seguidas. Espere um pouco e tente de novo.', 'rate_limited'); }
     if (!res.ok || !res.body) {
       let m = '';
       try { m = (await res.json()).error; } catch (e) {}
@@ -70,6 +70,7 @@
       let m;
       try { m = JSON.parse(line); } catch (e) { return; }
       if (typeof m.t === 'string') { text += m.t; if (opts.onText) { try { opts.onText({ text, delta: m.t }); } catch (e) {} } }
+      else if (m.stage) { if (opts.onStage) { try { opts.onStage(m.stage); } catch (e) {} } }
       else if (m.done) { truncated = !!m.truncated; done = true; }
       else if (m.error) throw err(m.error, m.code || 'server');
     };
@@ -85,21 +86,14 @@
     return { text, truncated: truncated || !done };
   }
 
-  async function sample(input, opts = {}) {
-    const messages = Array.isArray(input) ? input.map((m) => ({ role: m.role, content: String(m.content) })) : [{ role: 'user', content: String(input) }];
+  async function run(task, input, opts = {}) {
     const images = [];
     for (const b of opts.images || []) {
       if (!/^image\/(png|jpeg|gif|webp)$/.test(b.type)) continue;
       images.push({ media_type: b.type, data: await toB64(b) });
     }
-    return call({ messages, images, tier: opts.modelTier || 'default' }, opts);
+    return call({ task, input, images }, opts);
   }
-  sample.limits = async () => ({ images: true, maxPromptBytes: 900000 });
-  sample.json = async (input, opts) => {
-    const r = await sample(input, opts);
-    const s = r.text.indexOf('{'), e = r.text.lastIndexOf('}');
-    return JSON.parse(r.text.slice(s, e + 1));
-  };
 
   const downloads = {
     async save({ filename, data }) {
@@ -112,18 +106,20 @@
     },
   };
 
-  window.claude = Object.freeze({ use: async (name) => (name === 'sample' ? sample : name === 'downloads' ? downloads : null) });
+  window.RoteiristaAPI = Object.freeze({ run });
+  window.claude = Object.freeze({ use: async (name) => (name === 'downloads' ? downloads : null) });
 })();
 
 // Aviso na tela inicial quando o servidor ainda não foi configurado para gerar.
 (() => {
   const warn = () => fetch('/healthz', { cache: 'no-store' }).then((r) => r.json()).then((h) => {
     if (h && h.configured === false && !document.getElementById('cfgWarn')) {
+      const paused = !!h.paused;
       const box = document.querySelector('#vCreate .hero');
       if (!box) return;
       const d = document.createElement('div');
       d.id = 'cfgWarn'; d.className = 'alert info'; d.setAttribute('role', 'status');
-      d.textContent = 'Este site ainda está sendo configurado: dá para ver os exemplos, mas gerar roteiros novos ainda não funciona.';
+      d.textContent = paused ? 'A geração de roteiros está pausada no momento. Os exemplos continuam disponíveis.' : 'Este site ainda está sendo configurado: dá para ver os exemplos, mas gerar roteiros novos ainda não funciona.';
       box.appendChild(d);
     }
   }).catch(() => {});

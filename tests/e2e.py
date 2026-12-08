@@ -214,6 +214,21 @@ try:
             small = p.evaluate("()=>[...document.querySelectorAll('button')].filter(e=>e.offsetParent!==null&&e.getBoundingClientRect().height<30).map(e=>e.textContent.trim().slice(0,20))")
             return f'todos os controles têm nome; botões menores que 30px: {small or "nenhum"}'
         check('23 Acessibilidade básica', t23)
+
+        def t23b():
+            mode('xss'); p.click('#home'); p.evaluate("()=>{const t=document.getElementById('prompt');t.hidden=false;t.value='Notas da Clínica Vida Plena (fictício).'}")
+            go(); wait_result()
+            p.click('[data-tab=prep]'); p.click('[data-tab=diag]'); p.click('[data-tab=brief]'); p.click('[data-tab=roteiro]')
+            p.click('#rehBtn') if p.locator('#rehBtn').count() else p.get_by_role('button', name='Ensaiar').click()
+            p.wait_for_timeout(300); p.keyboard.press('ArrowRight'); p.keyboard.press('Escape')
+            p.click('#histBtn'); p.wait_for_timeout(200); p.click('#histDlg [data-close]')
+            pwned = p.evaluate('()=>window.__pwned'); assert pwned is None, f'payload executou: {pwned}'
+            bad = p.evaluate("()=>[...document.querySelectorAll('#res img, #res script, #res svg[onload], #res a[href^=javascript], [onerror], [onmouseover], #histList img, #reh img')].map(e=>e.outerHTML.slice(0,60))")
+            assert not bad, bad
+            assert 'XSS-TESTE <img' in p.inner_text('#res h1'), 'payload aparece como texto inofensivo'
+            p.screenshot(path=str(OUT / '23b-xss.png'))
+            return 'payloads de HTML/JS em todos os campos aparecem como texto; nada executou no roteiro, abas, ensaio e histórico'
+        check('23b Resposta maliciosa do modelo não executa (XSS)', t23b)
         ctx.close()
 
         mctx = b.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark', is_mobile=True, has_touch=True)

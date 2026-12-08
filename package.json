@@ -9,8 +9,9 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check core/generate.mjs && node --check public/platform.js",
-    "test": "node --test tests/server.test.mjs tests/logic.test.mjs tests/http.test.mjs",
+    "check": "node --check server.mjs && node --check core/generate.mjs && node --check public/platform.js && node --check public/prompts.js",
+    "test": "node --test tests/server.test.mjs tests/injection.test.mjs tests/logic.test.mjs tests/http.test.mjs",
+    "test:injection-live": "node tests/injection-live.mjs",
     "test:e2e": "python3 tests/e2e.py"
   }
 }

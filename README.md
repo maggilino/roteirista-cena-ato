@@ -20,12 +20,16 @@ O app roda no navegador. O servidor chama a API da Anthropic, e a chave da API f
 | Variável | Obrigatória | Para quê |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Sim | Chave criada em console.anthropic.com |
-| `ACCESS_CODE` | Recomendada | Código que cada pessoa digita uma vez. Sem ele, qualquer visitante gera na sua conta |
-| `RATE_LIMIT_PER_HOUR` | Não | Gerações por IP por hora. Padrão 40; `0` desliga |
+| `ACCESS_CODE` | Sim | Código que cada pessoa digita uma vez. Sem ele a geração fica bloqueada (fail closed) |
+| `ALLOW_PUBLIC` | Não | `1` libera a geração sem código. Decisão consciente: qualquer visitante gera na sua conta |
+| `RATE_LIMIT_PER_HOUR` | Não | Chamadas por IP por hora. Padrão 40; `0` desliga |
+| `DAILY_LIMIT` | Não | Teto de chamadas por dia para o site inteiro (disjuntor de custo). Padrão 300 |
+| `ACCESS_FAIL_MAX` | Não | Erros de código por IP antes de bloquear por 15 min. Padrão 10 |
+| `GENERATION_DISABLED` | Não | `1` pausa toda geração na hora (kill switch) |
 | `MODEL_QUICK`, `MODEL_DEFAULT`, `MODEL_COMPLEX` | Não | Modelos por nível. Padrões: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` |
 | `TRUST_PROXY` | Não | `1` só em servidor próprio atrás de proxy confiável |
 
-O briefing usa o nível padrão e o roteiro usa o nível complexo. Uma sessão de 60 minutos faz de 2 a 4 chamadas.
+O servidor escolhe o modelo por tarefa: briefing e conserto de JSON no nível padrão, roteiro e ajuste no complexo. O navegador não escolhe modelo nem envia prompt. Uma sessão de 60 minutos faz 2 chamadas ao site (o servidor continua sozinho respostas longas, até 2 vezes).
 
 ## Publicar na Vercel com domínio próprio
 
@@ -66,18 +70,23 @@ Abra `http://localhost:3000`, envie um arquivo, escolha o formato e gere.
 
 ## Segurança e custos
 
-- A chave da API nunca vai ao navegador.
-- O código de acesso é comparado no servidor e fica salvo no navegador de quem acertou.
-- O servidor valida o tamanho do pedido (até 12 MB, 6 imagens) e a ordem das mensagens.
-- O limite por IP vale por instância. Para tráfego alto, use também o rate limit da hospedagem.
-- Defina um limite de gasto mensal no console da Anthropic.
-- Os arquivos enviados são lidos no navegador. Só o texto extraído vai ao servidor, que não grava nada.
+Resumo abaixo; o detalhe por área do pilar de segurança do Well-Architected está em [SECURITY.md](SECURITY.md).
+
+- O navegador envia só uma tarefa estruturada (`brief`, `script`, `refine`, `repair`). O prompt, o system prompt e o modelo são definidos no servidor com `public/prompts.js`. Prompt livre, `system`, `tier` e texto de assistente são recusados.
+- O material do usuário vai marcado como dado (`<material>`), com as marcações do app neutralizadas para não haver fuga de delimitador.
+- A chave da API nunca vai ao navegador. Sem `ACCESS_CODE`, a geração fica bloqueada.
+- Limites: por IP por hora, teto diário do site, bloqueio após 10 erros de código, até 12 MB e 6 imagens por pedido.
+- Defina também um limite de gasto mensal no console da Anthropic.
+- Os arquivos enviados são lidos no navegador. Só o texto extraído vai ao servidor, que não grava nada e não registra conteúdo nos logs.
 
 ## Testes
 
 Usam dados fictícios (pasta `tests/fixtures`) e um modelo simulado (`tests/mock-anthropic.mjs`); nenhuma chamada real à Anthropic.
 
 ```bash
-npm test          # 31 testes do servidor e da lógica do app
-npm run test:e2e  # 25 testes de ponta a ponta no navegador (precisa de Python com Playwright)
+npm test          # 67 testes: servidor, prompt injection (determinísticos), lógica do app e HTTP
+npm run test:e2e  # 26 testes de ponta a ponta no navegador, incluindo resposta maliciosa do modelo (XSS)
+
+# Prompt injection contra o modelo real (usa a sua chave; ~18 chamadas, FULL=1 soma 3 roteiros completos):
+SITE=https://seu-dominio ACCESS_CODE=seu-codigo npm run test:injection-live
 ```
