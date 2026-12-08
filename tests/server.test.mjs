@@ -120,3 +120,8 @@ test('kill switch pausa a geração', async () => {
   assert.equal(r.status, 503); assert.equal((await r.json()).code, 'disabled');
 });
 test('modelo fora do ar dá 502', async () => { const r = await handleGenerate(req(brief()), env({ ANTHROPIC_BASE_URL: 'http://localhost:9' })); assert.equal(r.status, 502); });
+test('recusa do próprio modelo vira erro claro, sem texto parcial', async () => {
+  await setMode('refusal');
+  const s = await readStream(await handleGenerate(req(script()), env()));
+  assert.equal(s.text, ''); assert.ok(!s.done); assert.equal(s.error.code, 'refused'); assert.match(s.error.error, /recusou este pedido por segurança/);
+});

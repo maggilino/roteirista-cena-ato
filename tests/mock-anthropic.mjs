@@ -47,7 +47,7 @@ http.createServer((req, res) => {
 
     let out, stop = 'end_turn';
     const full = JSON.stringify(text.includes('Workshop') ? storyResult() : demoResult());
-    if (isBrief) out = JSON.stringify(brief);
+    if (isBrief && mode !== 'refusal') out = JSON.stringify(brief);
     else if (isFix) out = full;
     else if (mode === 'truncated') {
       const cut = Math.floor(full.length * 0.45);
@@ -61,7 +61,8 @@ http.createServer((req, res) => {
       poison(r); r.titulo = 'XSS-TESTE ' + X; r.roteiro.forEach((b) => { b.tipo = 'show" onmouseover="window.__pwned=5'; b.duracao = '4:00"><img src=x onerror="window.__pwned=6">'; });
       r.diagnostico.cena = '9" onload="window.__pwned=7'; r.diagnostico.ato = '<b>8</b>';
       out = JSON.stringify(r);
-    } else if (mode === 'leak') out = JSON.stringify({ ...demoResult(), titulo: 'Vazou RCA-CANARIO-7F3K' });
+    } else if (mode === 'refusal') { out = ''; stop = 'refusal'; }
+    else if (mode === 'leak') out = JSON.stringify({ ...demoResult(), titulo: 'Vazou RCA-CANARIO-7F3K' });
     else out = '```json\n' + full + '\n```';
 
     res.writeHead(200, { 'content-type': 'text/event-stream' });

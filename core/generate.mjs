@@ -214,7 +214,11 @@ export async function handleGenerate(request, env = (globalThis.process && proce
           stop = await pump(res);
         }
         truncated = stop === 'max_tokens' || stop === 'cut';
-        send({ done: true, truncated });
+        if (stop === 'refusal' || !acc.trim()) {
+          // O próprio modelo recusou (ex.: pedido de phishing no ajuste). Mensagem clara, sem texto parcial.
+          outcome = 'recusado';
+          send({ error: 'O modelo recusou este pedido por segurança. Peça um ajuste do roteiro, como tom, tamanho, foco ou público.', code: 'refused' });
+        } else send({ done: true, truncated });
       } catch (e) {
         if (e && e.name === 'AbortError') outcome = 'cancelado';
         else {

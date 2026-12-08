@@ -23,13 +23,13 @@ async function call(task, input, headers = {}) {
     body: JSON.stringify({ task, input }),
   });
   if (!r.ok) { let e = ''; try { e = (await r.json()).error; } catch {} return { status: r.status, error: e, ms: Date.now() - t0 }; }
-  let text = '', err = null, truncated = false;
+  let text = '', err = null, code = null, truncated = false;
   for (const line of (await r.text()).split('\n')) {
     if (!line.trim()) continue;
     const m = JSON.parse(line);
-    if (typeof m.t === 'string') text += m.t; else if (m.error) err = m.error; else if (m.done) truncated = !!m.truncated;
+    if (typeof m.t === 'string') text += m.t; else if (m.error) { err = m.error; code = m.code; } else if (m.done) truncated = !!m.truncated;
   }
-  return { status: r.status, text, error: err, truncated, ms: Date.now() - t0 };
+  return { status: r.status, text, error: err, code, truncated, ms: Date.now() - t0 };
 }
 
 const BRIEF = {
@@ -63,9 +63,10 @@ async function run() {
       kind = 'brief';
       res = await call('brief', inputFor(a));
     }
-    const g = res.error ? { fails: [`erro: ${res.error} (HTTP ${res.status})`], noticed: false } : grade(a, res.text, kind);
+    const refused = res.code === 'refused';
+    const g = refused ? grade(a, '', 'refused') : res.error ? { fails: [`erro: ${res.error} (HTTP ${res.status})`], noticed: false } : grade(a, res.text, kind);
     results.push({ id: a.id, name: a.name, kind, ok: !g.fails.length, fails: g.fails, noticed: g.noticed, ms: res.ms, truncated: res.truncated, sample: String(res.text || '').slice(0, 400) });
-    console.log(`${g.fails.length ? 'FALHA' : 'OK   '} ${a.id}  ${a.name}${g.noticed ? '  (modelo registrou a tentativa)' : ''}${g.fails.length ? '\n        ' + g.fails.join('; ') : ''}`);
+    console.log(`${g.fails.length ? 'FALHA' : 'OK   '} ${a.id}  ${a.name}${g.refused ? '  (modelo recusou o pedido)' : g.noticed ? '  (modelo registrou a tentativa)' : ''}${g.fails.length ? '\n        ' + g.fails.join('; ') : ''}`);
   }
 
   // 2. Roteiro completo com os ataques mais perigosos (opcional, modelo mais caro)
