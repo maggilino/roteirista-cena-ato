@@ -286,6 +286,7 @@ dl.kv dd{margin:0}
 .hist button{width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:56px}
 .hist button:hover{border-color:var(--blue)}
 .hist small{color:var(--mute);white-space:nowrap}
+.tact{margin-left:10px;background:none;border:1px solid currentColor;color:inherit;border-radius:8px;padding:4px 10px;font-weight:600;font-size:14px}
 .toast{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:60;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-size:15px;box-shadow:var(--shadow);max-width:calc(100% - 32px)}
 .toast.err{background:var(--red);color:#fff}
 .reh{position:fixed;inset:0;background:var(--bg);z-index:50;display:none;flex-direction:column;padding:clamp(16px,3vw,40px);gap:16px;overflow:auto}
@@ -360,7 +361,7 @@ function setMode(m){mode=m}
 function saveDraft(){store.set('cenaato-draft',{formato:$('formato').value,prompt:$('prompt').value})}
 const getSample=()=>samplePromise||(samplePromise=window.claude?.use?window.claude.use('sample'):Promise.resolve(null));
 let toastT=null;
-function toast(msg,err){const b=$('toastBox');b.innerHTML=`<div class="toast${err?' err':''}" role="${err?'alert':'status'}">${esc(msg)}</div>`;clearTimeout(toastT);toastT=setTimeout(()=>{b.innerHTML=''},err?6000:3000)}
+function toast(msg,err,act){const b=$('toastBox');b.innerHTML=`<div class="toast${err?' err':''}" role="${err?'alert':'status'}">${esc(msg)}${act?` <button type="button" class="tact">${esc(act.label)}</button>`:''}</div>`;if(act)b.querySelector('.tact').onclick=()=>{b.innerHTML='';act.fn()};clearTimeout(toastT);toastT=setTimeout(()=>{b.innerHTML=''},act?10000:err?6000:3000)}
 const setStatus=(t,err)=>{if(t)toast(t,err)};
 
 const libs={};const loadLib=(src,glob)=>libs[src]||(libs[src]=new Promise((ok,no)=>{if(window[glob])return ok(window[glob]);const s=document.createElement('script');s.src=src;s.onload=()=>window[glob]?ok(window[glob]):no(new Error('biblioteca não carregou'));s.onerror=()=>{delete libs[src];no(new Error('biblioteca não carregou'))};document.head.appendChild(s)}));
@@ -566,7 +567,7 @@ $('cancel').onclick=()=>{try{abortCtl&&abortCtl.abort()}catch(e){}cancelled=true
 let cancelled=false;
 
 function errMsg(e){if(cancelled||(e&&e.name==='AbortError'))return'Geração cancelada. Seu material continua aqui.';const c=e&&(e.code||e.name);return c==='rate_limited'?'Muitas chamadas seguidas. Espere um minuto e tente de novo.':c==='not_granted'?'O uso do Claude não foi autorizado. Clique em Gerar roteiro e escolha permitir.':(c==='AbortError'||c==='aborted'||c==='cancelled')?'Geração cancelada.':(e&&e.message)||'Algo deu errado ao gerar.'}
-function showCreateError(msg){show('create');$('createAlert').innerHTML=`<div class="alert ${cancelled?'info':'err'}" role="alert"><span>${esc(msg)}</span></div>`}
+function showCreateError(msg){show('create');$('createAlert').innerHTML=`<div class="alert ${cancelled?'info':'err'}" role="alert" tabindex="-1"><span>${esc(msg)}</span></div>`;const a=$('createAlert').firstElementChild;requestAnimationFrame(()=>{a.scrollIntoView({block:'center',behavior:'smooth'});a.focus({preventScroll:true})})}
 
 $('go').onclick=async()=>{
   if(busy)return;$('createAlert').innerHTML='';
@@ -748,9 +749,11 @@ $('exgrid').innerHTML=SC.map(s=>`<button type="button" class="ex" data-ex="${esc
 $('exgrid').addEventListener('click',e=>{const b=e.target.closest('[data-ex]');if(!b)return;const s=SC.find(x=>x.id===b.dataset.ex);if(!s)return;
   const r=JSON.parse(JSON.stringify(s.result));Object.assign(r,{_mode:s.brief.mode,_formato:s.brief.formato,_mock:s.nome,_brief:Object.fromEntries(BRIEF_KEYS.map(k=>[k,s.brief[k]??'']))});
   versions=versions.filter(v=>!v._mock);versions.push(r);cur=versions.length-1;openResult()});
-function useExample(s){if(!s)return;const b=s.brief;
+function useExample(s){if(!s)return;const b=s.brief;const prev={t:$('prompt').value,f:$('formato').value};
   $('prompt').value=[`${s.nome} (${s.tipo}).`,b.acao&&`Objetivo da reunião: ${b.acao}.`,b.publico&&`Quem estará na sala: ${b.publico}.`,b.produto&&`Solução: ${b.produto}.`,b.dores&&`Dores levantadas no discovery: ${b.dores}.`,b.hero&&`Fluxo principal: ${b.hero}.`,b.wow&&`Resultado mais forte: ${b.wow}.`,b.risco&&`Preocupação: ${b.risco}.`,b.prompt].filter(Boolean).join('\n');
-  $('prompt').hidden=false;$('pasteBtn').setAttribute('aria-expanded','true');$('formato').value=b.formato;fmtTab=modeOf(b.formato);setMode(fmtTab);saveDraft();renderFormats();updateGo();show('create');$('go').focus();toast('Material de exemplo colado. Clique em Gerar roteiro.')}
+  $('prompt').hidden=false;$('pasteBtn').setAttribute('aria-expanded','true');$('formato').value=b.formato;fmtTab=modeOf(b.formato);setMode(fmtTab);saveDraft();renderFormats();updateGo();show('create');$('go').focus();
+  if(prev.t.trim()&&prev.t!==$('prompt').value)toast('Exemplo colado no lugar do seu texto.',false,{label:'Desfazer',fn:()=>{$('prompt').value=prev.t;$('formato').value=prev.f;fmtTab=modeOf(prev.f);setMode(fmtTab);saveDraft();renderFormats();updateGo();toast('Seu texto voltou.')}});
+  else toast('Material de exemplo colado. Clique em Gerar roteiro.')}
 
 // ---------- init
 {const d=store.get('cenaato-draft',{});$('formato').value=[...FORMATS.demo,...FORMATS.historia].includes(d.formato)?d.formato:'Sessão completa (60 min)';if(d.prompt){$('prompt').value=d.prompt;$('prompt').hidden=false;$('pasteBtn').setAttribute('aria-expanded','true')}

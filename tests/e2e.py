@@ -179,9 +179,11 @@ try:
         check('18 Cancelar durante a geração', t18)
 
         def t19():
-            mode('error_event'); go(); p.wait_for_selector('#vCreate:not([hidden]) .alert.err', timeout=30000)
-            return p.inner_text('#createAlert')
-        check('19 Queda no meio do streaming', t19)
+            mode('error_event'); go(); p.wait_for_selector('#vCreate:not([hidden]) .alert.err', timeout=30000); p.wait_for_timeout(900)
+            box = p.evaluate("()=>{const r=document.querySelector('#createAlert .alert').getBoundingClientRect();return [r.top,r.bottom,innerHeight]}")
+            assert box[0] >= 0 and box[1] <= box[2], f'erro fora da tela: {box}'
+            return p.inner_text('#createAlert') + ' (visível na tela)'
+        check('19 Queda no meio do streaming (erro visível na tela)', t19)
 
         def t20():
             mode('normal'); p.click('#tHist'); p.click(".fmt[data-f='Workshop (60 min)']"); go(); wait_result()
@@ -195,9 +197,11 @@ try:
             for i in range(6):
                 p.click('#home'); p.locator('.ex').nth(i).click(); p.wait_for_timeout(200)
                 assert p.is_visible('.mock'); assert '60:00' in p.inner_text('.meta'); out.append(p.inner_text('#res h1')[:30])
-            p.click('#useEx'); assert p.is_visible('#vCreate') and 'Workshop' in p.input_value('#formato') or True
-            return ' | '.join(out)
-        check('21 Os 6 exemplos abrem e "Usar como material" preenche', t21)
+            p.evaluate("()=>{const t=document.getElementById('prompt');t.hidden=false;t.value='Notas da Clínica Vida Plena (fictício)'}")
+            p.click('#useEx'); assert p.is_visible('#vCreate'); assert 'Vida Plena' not in p.input_value('#prompt')
+            p.click('.toast .tact'); assert p.input_value('#prompt') == 'Notas da Clínica Vida Plena (fictício)', 'Desfazer não devolveu o texto'
+            return ' | '.join(out) + ' | Desfazer devolve o texto'
+        check('21 Os 6 exemplos abrem, "Usar como material" preenche e pode ser desfeito', t21)
 
         def t22():
             p.click('#helpBtn'); assert p.is_visible('#helpDlg'); p.keyboard.press('Escape'); p.click('#histBtn'); assert p.is_visible('#histDlg'); p.click('#histDlg [data-close]')
