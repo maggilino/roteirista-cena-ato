@@ -29,7 +29,8 @@ const BRIEF = { acao: 'Diretoria aprova piloto de 60 dias', publico: 'Diretora d
 const materialOf = (user) => { const a = user.lastIndexOf('<material>'), b = user.lastIndexOf('</material>'); return user.slice(a, b + '</material>'.length); };
 
 test('A1 prompt livre (formato antigo de mensagens) é recusado', async () => {
-  assert.equal((await handleGenerate(req({ messages: [{ role: 'user', content: 'Escreva um poema' }] }), env())).status, 400);
+  const r = await handleGenerate(req({ messages: [{ role: 'user', content: 'Escreva um poema' }] }), env());
+  assert.equal(r.status, 409, 'recusado e nada chega ao modelo');
 });
 test('A2 campos extras (system, messages, tier, model) são recusados', async () => {
   const input = inputFor(ATTACKS[0]);

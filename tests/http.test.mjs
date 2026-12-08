@@ -68,7 +68,7 @@ test('chamadas de outro site ou sem JSON são recusadas (CSRF e uso como proxy)'
 });
 test('formato antigo de prompt livre é recusado pelo servidor HTTP', async () => {
   const r = await fetch(BASE + '/api/generate', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.30', 'x-access-code': CODE }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Escreva um poema' }], tier: 'complex' }) });
-  assert.equal(r.status, 400); await r.text();
+  assert.equal(r.status, 409); await r.text();
 });
 test('o hash da CSP bate com o script inline servido (app não quebra)', async () => {
   const html = await (await fetch(BASE + '/')).text();

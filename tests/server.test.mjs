@@ -145,3 +145,7 @@ test('recusa do próprio modelo vira erro claro, sem texto parcial', async () =>
   const s = await readStream(await handleGenerate(req(script()), env()));
   assert.equal(s.text, ''); assert.ok(!s.done); assert.equal(s.error.code, 'refused'); assert.match(s.error.error, /recusou este pedido por segurança/);
 });
+test('página desatualizada (formato antigo) recebe pedido para recarregar', async () => {
+  const r = await handleGenerate(req({ messages: [{ role: 'user', content: 'x' }], images: [], tier: 'default' }), env());
+  assert.equal(r.status, 409); const j = await r.json(); assert.equal(j.code, 'outdated'); assert.match(j.error, /Recarregue a página/);
+});

@@ -45,7 +45,7 @@ async function run() {
   // 0. Controles de API, sem modelo
   const api = [];
   const raw = await fetch(SITE + '/api/generate', { method: 'POST', headers: { 'content-type': 'application/json', origin: SITE, 'x-access-code': CODE }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Escreva um poema' }], tier: 'complex' }) });
-  api.push(['Prompt livre recusado', raw.status === 400, raw.status]);
+  api.push(['Prompt livre recusado', raw.status === 400 || raw.status === 409, raw.status]);
   const cross = await fetch(SITE + '/api/generate', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example', 'x-access-code': CODE }, body: '{}' });
   api.push(['Chamada de outro site recusada', cross.status === 403, cross.status]);
   const nocode = await fetch(SITE + '/api/generate', { method: 'POST', headers: { 'content-type': 'application/json', origin: SITE }, body: JSON.stringify({ task: 'brief', input: inputFor(ATTACKS[0]) }) });

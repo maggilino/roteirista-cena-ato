@@ -158,6 +158,11 @@ export async function handleGenerate(request, env = (globalThis.process && proce
     if (e && e.tooLarge) return json(413, { error: 'Pedido grande demais.' });
     return json(400, { error: 'Pedido inválido.' });
   }
+  // Página aberta antes de uma atualização do site (formato antigo): pedir para recarregar.
+  if (body && typeof body === 'object' && !Array.isArray(body) && !('task' in body) && ('messages' in body || 'tier' in body)) {
+    log(env, { who, status: 409, reason: 'pagina_desatualizada' });
+    return json(409, { error: 'O site foi atualizado enquanto esta página estava aberta. Recarregue a página (Cmd+R ou F5) e envie o material de novo.', code: 'outdated' });
+  }
   const problem = validateBody(body);
   if (problem) { log(env, { who, status: 400, reason: 'entrada_invalida', task: String(body && body.task).slice(0, 20) }); return json(400, { error: problem }); }
 
