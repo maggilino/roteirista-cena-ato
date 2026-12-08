@@ -78,9 +78,10 @@ button{cursor:pointer}
 .chip.err{border-color:var(--red);color:var(--red)}
 .pasteToggle{margin-top:12px}
 textarea.paste{width:100%;margin-top:8px;min-height:120px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft);font-size:16px;line-height:1.5;resize:vertical}
-.tabs{display:inline-flex;gap:4px;padding:4px;background:var(--soft);border-radius:12px;margin-top:18px;flex-wrap:wrap}
+.tabs{display:inline-grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--soft);border-radius:12px;margin-top:18px;border:1px solid var(--line)}
+@media(max-width:520px){.tabs{display:grid;width:100%}.tabs button{font-size:13px;padding:8px 6px}}
 .tabs button{border:0;background:transparent;padding:8px 14px;border-radius:9px;font-weight:600;font-size:14px;color:var(--mute);min-height:40px}
-.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);box-shadow:var(--shadow)}
 .fmts{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:14px}
 .fmt{position:relative;text-align:left;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card);min-height:76px;display:flex;flex-direction:column;gap:2px}
 .fmt:hover{border-color:var(--mute)}
@@ -388,7 +389,7 @@ function show(v){for(const [id,k] of [['vCreate','create'],['vLoad','load'],['vR
 $('home').onclick=()=>{if(busy)return;show('create')};
 
 // ---------- files
-function fileSize(f){if(f.kind==='image')return'imagem';const n=f.text.length;return n<1000?n+' caracteres':Math.round(n/1000)+' mil caracteres'}
+function fileSize(f){if(f.kind==='image')return'imagem';if(f.kind!=='text')return f.kind==='error'?'erro':'lendo...';const n=(f.text||'').length;return n<1000?n+' caracteres':Math.round(n/1000)+' mil caracteres'}
 async function addFiles(list){
   for(const f of list){
     const tmp={name:f.name,kind:'loading'};files.push(tmp);renderFiles();
@@ -426,7 +427,7 @@ $('tDemo').onclick=()=>{fmtTab='demo';renderFormats()};$('tHist').onclick=()=>{f
 $('fmts').addEventListener('click',e=>{const b=e.target.closest('.fmt');if(!b)return;$('formato').value=b.dataset.f;setMode(modeOf(b.dataset.f));saveDraft();renderFormats();updateGo()});
 $('fmts').addEventListener('keydown',e=>{if(!['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'].includes(e.key))return;const all=[...$('fmts').querySelectorAll('.fmt')];const i=all.indexOf(document.activeElement);if(i<0)return;e.preventDefault();const n=all[(i+(e.key==='ArrowRight'||e.key==='ArrowDown'?1:all.length-1))%all.length];n.click();$('fmts').querySelector(`[data-f="${CSS.escape(n.dataset.f)}"]`).focus()});
 const hasMaterial=()=>files.some(f=>f.kind==='text'||f.kind==='image')||!!$('prompt').value.trim();
-function updateGo(){const ok=hasMaterial();if(ok&&$('createAlert').querySelector('.info'))$('createAlert').innerHTML='';$('go').disabled=busy;$('goHint').textContent=ok?`${($('formato').value||'').replace(/\s*\(.*\)$/,'')} · leva de 1 a 4 minutos.`:'Envie um arquivo ou cole um texto para começar.'}
+function updateGo(){const ok=hasMaterial();if(ok&&$('createAlert').querySelector('[data-need]'))$('createAlert').innerHTML='';$('go').disabled=busy;$('goHint').textContent=ok?`${($('formato').value||'').replace(/\s*\(.*\)$/,'')} · leva de 1 a 4 minutos.`:'Envie um arquivo ou cole um texto para começar.'}
 
 const FRAMEWORK=`FRAMEWORK CENA + ATO (Made to Stick, Chip e Dan Heath).
 CENA = simulação mental; entrega instrução (como fazer). Ingredientes: personagem que o público reconhece como par, contexto concreto, obstáculo real, decisão passo a passo. Teste: quem ouviu consegue repetir os passos amanhã?
@@ -564,12 +565,12 @@ function stopLoading(){clearInterval(tick)}
 $('cancel').onclick=()=>{try{abortCtl&&abortCtl.abort()}catch(e){}cancelled=true};
 let cancelled=false;
 
-function errMsg(e){const c=e&&(e.code||e.name);return c==='rate_limited'?'Muitas chamadas seguidas. Espere um minuto e tente de novo.':c==='not_granted'?'O uso do Claude não foi autorizado. Clique em Gerar roteiro e escolha permitir.':(c==='AbortError'||c==='aborted'||c==='cancelled')?'Geração cancelada.':(e&&e.message)||'Algo deu errado ao gerar.'}
-function showCreateError(msg){show('create');$('createAlert').innerHTML=`<div class="alert err" role="alert"><span>${esc(msg)}</span></div>`}
+function errMsg(e){if(cancelled||(e&&e.name==='AbortError'))return'Geração cancelada. Seu material continua aqui.';const c=e&&(e.code||e.name);return c==='rate_limited'?'Muitas chamadas seguidas. Espere um minuto e tente de novo.':c==='not_granted'?'O uso do Claude não foi autorizado. Clique em Gerar roteiro e escolha permitir.':(c==='AbortError'||c==='aborted'||c==='cancelled')?'Geração cancelada.':(e&&e.message)||'Algo deu errado ao gerar.'}
+function showCreateError(msg){show('create');$('createAlert').innerHTML=`<div class="alert ${cancelled?'info':'err'}" role="alert"><span>${esc(msg)}</span></div>`}
 
 $('go').onclick=async()=>{
   if(busy)return;$('createAlert').innerHTML='';
-  if(!hasMaterial()){$('createAlert').innerHTML='<div class="alert info" role="status">Envie pelo menos um arquivo ou cole um texto. Tudo no roteiro sai do material.</div>';drop.focus();return}
+  if(!hasMaterial()){$('createAlert').innerHTML='<div class="alert info" data-need role="status">Envie pelo menos um arquivo ou cole um texto. Tudo no roteiro sai do material.</div>';drop.focus();return}
   if(files.some(f=>f.kind==='loading')){toast('Espere os arquivos terminarem de carregar.');return}
   const f=$('formato').value;setMode(modeOf(f));busy=true;cancelled=false;updateGo();startLoading();
   try{

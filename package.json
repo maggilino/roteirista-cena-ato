@@ -4,9 +4,13 @@
   "private": true,
   "description": "Roteiros de histórias e demos de software e IA com o framework Cena + Ato.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check core/generate.mjs && node --check public/platform.js"
+    "check": "node --check server.mjs && node --check core/generate.mjs && node --check public/platform.js",
+    "test": "node --test tests/server.test.mjs tests/logic.test.mjs",
+    "test:e2e": "python3 tests/e2e.py"
   }
 }

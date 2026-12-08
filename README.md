@@ -72,3 +72,12 @@ Abra `http://localhost:3000`, envie um arquivo, escolha o formato e gere.
 - O limite por IP vale por instância. Para tráfego alto, use também o rate limit da hospedagem.
 - Defina um limite de gasto mensal no console da Anthropic.
 - Os arquivos enviados são lidos no navegador. Só o texto extraído vai ao servidor, que não grava nada.
+
+## Testes
+
+Usam dados fictícios (pasta `tests/fixtures`) e um modelo simulado (`tests/mock-anthropic.mjs`); nenhuma chamada real à Anthropic.
+
+```bash
+npm test          # 31 testes do servidor e da lógica do app
+npm run test:e2e  # 25 testes de ponta a ponta no navegador (precisa de Python com Playwright)
+```
