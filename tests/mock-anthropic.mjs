@@ -26,14 +26,16 @@ const brief = {
 
 let mode = 'normal';
 const log = [];
+let active = 0, maxActive = 0, n429 = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 http.createServer((req, res) => {
   let b = '';
   req.on('data', (c) => (b += c));
   req.on('end', async () => {
-    if (req.url === '/__mode') { mode = JSON.parse(b).mode; log.length = 0; res.end('ok'); return; }
+    if (req.url === '/__mode') { mode = JSON.parse(b).mode; log.length = 0; maxActive = 0; n429 = 0; res.end('ok'); return; }
     if (req.url === '/__log') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(log)); return; }
+    if (req.url === '/__stats') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ maxActive, n429 })); return; }
     const j = JSON.parse(b);
     const first = j.messages[0];
     const text = typeof first.content === 'string' ? first.content : first.content.map((c) => c.text || '').join('');
@@ -42,6 +44,8 @@ http.createServer((req, res) => {
     const hasImage = JSON.stringify(j.messages).includes('"type":"image"');
     log.push({ model: j.model, max_tokens: j.max_tokens, n: j.messages.length, roles: j.messages.map((m) => m.role).join(','), brief: isBrief, fix: isFix, hasImage, key: req.headers['x-api-key'], chars: text.length, mentionsHorizonte: text.includes('Varejo Horizonte'), workshop: text.includes('Workshop'), system: j.system || '', user: text.slice(0, 200000) });
 
+    if (mode === '429x2' && n429 < 2) { n429++; res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0' }); res.end(JSON.stringify({ error: { type: 'rate_limit_error' } })); return; }
+    active++; maxActive = Math.max(maxActive, active); res.on('close', () => active--);
     if (mode === '429' && !isBrief) { res.writeHead(429, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'rate limited' } })); return; }
     if (mode === '529') { res.writeHead(529, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'overloaded' } })); return; }
 
@@ -68,11 +72,11 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const ev = (d) => res.write(`event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`);
     ev({ type: 'message_start' });
-    const step = mode === 'slow' ? 120 : 600;
+    const step = mode === 'slow' || mode === 'busy' ? 120 : 600;
     for (let i = 0; i < out.length; i += step) {
       if (mode === 'error_event' && !isBrief && i > out.length / 2) { ev({ type: 'error', error: { type: 'overloaded_error' } }); res.end(); return; }
       ev({ type: 'content_block_delta', delta: { type: 'text_delta', text: out.slice(i, i + step) } });
-      await sleep(mode === 'slow' ? 120 : 4);
+      await sleep(mode === 'slow' ? 120 : mode === 'busy' ? 25 : 4);
     }
     ev({ type: 'message_delta', delta: { stop_reason: stop } });
     ev({ type: 'message_stop' });

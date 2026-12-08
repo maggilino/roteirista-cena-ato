@@ -21,7 +21,7 @@ beforeEach(() => _resetLimits());
 
 const setMode = (m) => fetch(BASE + '/__mode', { method: 'POST', body: JSON.stringify({ mode: m }) });
 const mlog = async () => (await fetch(BASE + '/__log')).json();
-const env = (extra = {}) => ({ ANTHROPIC_API_KEY: 'sk-teste-ficticia', ANTHROPIC_BASE_URL: BASE, ACCESS_CODE: CODE, RATE_LIMIT_PER_HOUR: '0', DAILY_LIMIT: '0', LOG_ERRORS: '0', ...extra });
+const env = (extra = {}) => ({ ANTHROPIC_API_KEY: 'sk-teste-ficticia', ANTHROPIC_BASE_URL: BASE, ACCESS_CODE: CODE, RATE_LIMIT_PER_HOUR: '0', DAILY_LIMIT: '0', LOG_ERRORS: '0', UPSTREAM_RETRIES: '0', ...extra });
 const req = (body) => new Request('http://x/api/generate', { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': CODE, 'x-forwarded-for': '10.9.0.1' }, body: JSON.stringify(body) });
 const BRIEF = { acao: 'Diretoria aprova piloto de 60 dias', publico: 'Diretora de operações e CFO', produto: 'Agente Lembra', dores: 'faltas', hero: 'confirmação', wow: 'agenda cheia', exec: 'Ao vivo', risco: 'legado', enredo: 'Desafio', tom: 'Executivo e direto', idioma: 'Português (Brasil)' };
 

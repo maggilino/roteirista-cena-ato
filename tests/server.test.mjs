@@ -20,7 +20,7 @@ beforeEach(() => _resetLimits());
 export const CODE = 'horizonte-2026';
 const setMode = (m) => fetch(BASE + '/__mode', { method: 'POST', body: JSON.stringify({ mode: m }) });
 const mlog = async () => (await fetch(BASE + '/__log')).json();
-const env = (extra = {}) => ({ ANTHROPIC_API_KEY: 'sk-teste-ficticia', ANTHROPIC_BASE_URL: BASE, ACCESS_CODE: CODE, RATE_LIMIT_PER_HOUR: '0', DAILY_LIMIT: '0', LOG_ERRORS: '0', ...extra });
+const env = (extra = {}) => ({ ANTHROPIC_API_KEY: 'sk-teste-ficticia', ANTHROPIC_BASE_URL: BASE, ACCESS_CODE: CODE, RATE_LIMIT_PER_HOUR: '0', DAILY_LIMIT: '0', LOG_ERRORS: '0', UPSTREAM_RETRIES: '0', RETRY_BASE_MS: '10', ...extra });
 const req = (body, headers = {}, method = 'POST') => new Request('http://x/api/generate', { method, headers: { 'content-type': 'application/json', 'x-access-code': CODE, 'x-forwarded-for': '10.0.0.' + Math.floor(Math.random() * 250), ...headers }, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined });
 const BRIEF = { acao: 'Comitê aprova piloto de 60 dias', publico: 'CIO e CFO da Varejo Horizonte', produto: 'Agente de atendimento', dores: 'fila de 38 horas', hero: 'ticket, agente, aprovação', wow: 'fila zerada', exec: 'Ao vivo', risco: 'latência', enredo: 'Desafio', tom: 'Executivo e direto', idioma: 'Português (Brasil)' };
 const brief = (extra = {}) => ({ task: 'brief', input: { formato: 'Demo de vendas (30 min)', ctx: 'Notas da Varejo Horizonte (fictício).', ...extra } });
@@ -70,7 +70,7 @@ test('o modelo é escolhido pelo servidor por tarefa, não pelo navegador', asyn
   await setMode('normal');
   for (const b of [brief(), script(), { task: 'repair', input: { text: '{"a":1' } }]) await readStream(await handleGenerate(req(b), env()));
   const log = await mlog();
-  assert.deepEqual(log.slice(-3).map((l) => [l.model, l.max_tokens]), [['claude-sonnet-5-5', 8000], ['claude-opus-5-5', 24000], ['claude-sonnet-5-5', 8000]]);
+  assert.deepEqual(log.slice(-3).map((l) => [l.model, l.max_tokens]), [['claude-sonnet-5-5', 8000], ['claude-opus-5-5', 16000], ['claude-sonnet-5-5', 8000]]);
   assert.ok(log.every((l) => l.key === 'sk-teste-ficticia'));
   assert.equal((await handleGenerate(req({ ...brief(), tier: 'complex' }), env())).status, 400, 'campo tier não é aceito');
 });
@@ -94,13 +94,33 @@ test('imagem válida chega ao modelo', async () => {
 test('resposta longa: o servidor continua sozinho e sinaliza a etapa', async () => {
   await setMode('truncated');
   const s = await readStream(await handleGenerate(req(script()), env()));
-  assert.equal(s.done.truncated, false); assert.deepEqual(s.stages, ['more']);
+  assert.equal(s.done.truncated, false); assert.deepEqual(s.stages, ['write', 'more']);
   JSON.parse(s.text);
   const log = await mlog();
   assert.equal(log.at(-1).roles, 'user,assistant,user');
 });
-test('429 do modelo vira 429 com code rate_limited', async () => { await setMode('429'); const r = await handleGenerate(req(script()), env()); assert.equal(r.status, 429); assert.equal((await r.json()).code, 'rate_limited'); });
-test('529 do modelo vira 503', async () => { await setMode('529'); assert.equal((await handleGenerate(req(script()), env())).status, 503); });
+test('429 do modelo, depois das tentativas, vira erro rate_limited', async () => { await setMode('429'); const s = await readStream(await handleGenerate(req(script()), env())); assert.equal(s.error.code, 'rate_limited'); assert.match(s.error.error, /Espere/); });
+test('529 do modelo vira erro overloaded', async () => { await setMode('529'); const s = await readStream(await handleGenerate(req(script()), env())); assert.equal(s.error.code, 'overloaded'); });
+test('429 passageiro: o servidor espera e tenta de novo sozinho', async () => {
+  await setMode('429x2');
+  const s = await readStream(await handleGenerate(req(script()), env({ UPSTREAM_RETRIES: '4' })));
+  assert.ok(s.done, JSON.stringify(s.error)); assert.ok(s.stages.includes('queue')); JSON.parse(s.text.replace(/```(json)?/g, ''));
+});
+test('10 usuários ao mesmo tempo: no máximo N chamadas simultâneas ao modelo, todos terminam', async () => {
+  await setMode('busy');
+  const e = env({ CONCURRENCY_COMPLEX: '3' });
+  const rs = await Promise.all(Array.from({ length: 10 }, (_, i) => handleGenerate(req(script(), { 'x-forwarded-for': '192.0.2.' + i }), e).then(readStream)));
+  const stats = await (await fetch(BASE + '/__stats')).json();
+  assert.ok(stats.maxActive <= 3, 'simultâneas no modelo: ' + stats.maxActive);
+  assert.equal(rs.filter((s) => s.done).length, 10);
+  assert.ok(rs.filter((s) => s.stages.includes('queue')).length >= 7, 'quem esperou viu "na fila"');
+});
+test('fila longa demais devolve erro busy em vez de travar', async () => {
+  await setMode('busy');
+  const e = env({ CONCURRENCY_COMPLEX: '1', QUEUE_TIMEOUT_MS: '200' });
+  const rs = await Promise.all([0, 1].map((i) => handleGenerate(req(script(), { 'x-forwarded-for': '192.0.2.9' + i }), e).then(readStream)));
+  assert.equal(rs.filter((s) => s.done).length, 1); assert.equal(rs.find((s) => s.error).error.code, 'busy');
+});
 test('erro no meio do streaming vira linha de erro', async () => { await setMode('error_event'); const s = await readStream(await handleGenerate(req(script()), env())); assert.ok(s.error); assert.equal(s.error.code, 'overloaded'); });
 test('limite por IP bloqueia a terceira chamada com limite 2', async () => {
   await setMode('normal');
@@ -119,7 +139,7 @@ test('kill switch pausa a geração', async () => {
   const r = await handleGenerate(req(brief()), env({ GENERATION_DISABLED: '1' }));
   assert.equal(r.status, 503); assert.equal((await r.json()).code, 'disabled');
 });
-test('modelo fora do ar dá 502', async () => { const r = await handleGenerate(req(brief()), env({ ANTHROPIC_BASE_URL: 'http://localhost:9' })); assert.equal(r.status, 502); });
+test('modelo fora do ar vira erro de rede', async () => { const s = await readStream(await handleGenerate(req(brief()), env({ ANTHROPIC_BASE_URL: 'http://localhost:9' }))); assert.equal(s.error.code, 'network'); });
 test('recusa do próprio modelo vira erro claro, sem texto parcial', async () => {
   await setMode('refusal');
   const s = await readStream(await handleGenerate(req(script()), env()));

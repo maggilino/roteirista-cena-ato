@@ -478,7 +478,7 @@ async function gen(task,input,o={}){
 }
 async function ask(task,input){
   abortCtl=new AbortController();
-  const r=await gen(task,input,{signal:abortCtl.signal,images:task==='repair'?[]:imgFiles().map(f=>f.blob),onText:({text})=>onProgress('write',text.length),onStage:s=>onProgress(s)});
+  const r=await gen(task,input,{signal:abortCtl.signal,images:task==='repair'?[]:imgFiles().map(f=>f.blob),onText:({text})=>onProgress('write',text.length),onStage:s=>onProgress(s==='write'?'go':s)});
   const acc=r.text||'';
   try{return normalize(parseJSON(acc))}catch(e){
     if(!acc.includes('{'))throw new Error('O Claude não devolveu um roteiro. Tente de novo.');
@@ -495,7 +495,7 @@ async function autoBrief(){
   const m=material(),demo=mode==='demo';
   if(!m.ctx&&!m.files.some(f=>f.text.trim())&&!m.imageNames.length)throw new Error('Envie pelo menos um arquivo ou cole o texto do material.');
   onProgress('brief',0);abortCtl=new AbortController();
-  const r=await gen('brief',{formato:$('formato').value,...m},{signal:abortCtl.signal,images:imgFiles().map(f=>f.blob),onText:({text})=>onProgress('brief',text.length)});let b;
+  const r=await gen('brief',{formato:$('formato').value,...m},{signal:abortCtl.signal,images:imgFiles().map(f=>f.blob),onText:({text})=>onProgress('brief',text.length),onStage:s=>{if(s==='queue')onProgress('queue');else if(s==='write')onProgress('go')}});let b;
   try{b=parseJSON(r.text)}catch(e){throw new Error('Não consegui extrair o briefing do material. Tente de novo.')}
   const cut=v=>S(v).slice(0,PR.LIMITS.fieldChars);const val={acao:cut(b.acao),publico:cut(b.publico),produto:cut(b.produto),dores:cut(b.dores),hero:cut(b.hero),wow:cut(b.wow),risco:cut(b.risco),
     exec:closest(b.exec,opts('exec')),enredo:closest(b.enredo,['Desafio','Conexão','Criatividade'])||'auto',tom:closest(b.tom,opts('tom')),idioma:closest(b.idioma,opts('idioma'))};
@@ -513,6 +513,8 @@ function onProgress(kind,n){
   if(kind==='brief'){stage('brief')}
   else if(kind==='write'){stage('write');$('writeInfo').textContent=`Escrevendo: ${n.toLocaleString('pt-BR')} caracteres`;$('bar').style.width=Math.min(96,40+56*n/expected)+'%'}
   else if(kind==='more'){$('writeInfo').textContent='Roteiro longo: continuando de onde parou...'}
+  else if(kind==='queue'){$('loadSub').textContent='Muita gente gerando agora. Você está na fila e começa em instantes; não precisa fazer nada.'}
+  else if(kind==='go'){$('loadSub').textContent='Pode continuar por aqui. Sessões de 60 minutos levam alguns minutos.'}
   else if(kind==='fix'){$('writeInfo').textContent='Conferindo o formato do roteiro...'}
 }
 function startLoading(){show('load');stage('read');t0=Date.now();clearInterval(tick);tick=setInterval(()=>{$('elapsed').textContent='Tempo: '+fmt((Date.now()-t0)/1000)},1000);

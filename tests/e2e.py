@@ -28,7 +28,7 @@ def check(name, fn):
         traceback.print_exc()
 
 procs = [subprocess.Popen(['node', str(ROOT / 'tests' / 'mock-anthropic.mjs')], env={**os.environ, 'MOCK_PORT': str(MOCK)}, stdout=subprocess.DEVNULL),
-         subprocess.Popen(['node', str(ROOT / 'server.mjs')], env={**os.environ, 'PORT': str(APP), 'ANTHROPIC_API_KEY': 'sk-teste-ficticia', 'ANTHROPIC_BASE_URL': f'http://localhost:{MOCK}', 'ACCESS_CODE': CODE, 'RATE_LIMIT_PER_HOUR': '0', 'LOG_ERRORS': '0'}, stdout=subprocess.DEVNULL)]
+         subprocess.Popen(['node', str(ROOT / 'server.mjs')], env={**os.environ, 'PORT': str(APP), 'ANTHROPIC_API_KEY': 'sk-teste-ficticia', 'ANTHROPIC_BASE_URL': f'http://localhost:{MOCK}', 'ACCESS_CODE': CODE, 'RATE_LIMIT_PER_HOUR': '0', 'LOG_ERRORS': '0', 'UPSTREAM_RETRIES': '0'}, stdout=subprocess.DEVNULL)]
 time.sleep(1.5)
 URL = f'http://localhost:{APP}/'
 errors = []

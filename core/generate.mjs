@@ -13,12 +13,41 @@ vm.runInNewContext(PROMPTS_SRC, sandbox, { filename: 'prompts.js' });
 export const P = sandbox.CenaPrompts;
 
 const DEFAULT_MODELS = { quick: 'claude-haiku-5-5', default: 'claude-sonnet-5-5', complex: 'claude-opus-5-5' };
-const MAX_TOKENS = { quick: 4000, default: 8000, complex: 24000 };
+const MAX_TOKENS = { quick: 4000, default: 8000, complex: 16000 };
 const MAX_BODY_BYTES = 12 * 1024 * 1024; // texto + imagens em base64
 const MAX_IMAGES = 6;
 const MAX_CONTINUES = 2;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 export const LIMITS = { MAX_BODY_BYTES };
+// Chamadas simultâneas por nível. A API reserva max_tokens no início de cada chamada; com o limite inicial
+// de 80 mil tokens de saída por minuto, 4 x 16 mil (complexo) e 8 x 8 mil (padrão) cabem com folga.
+const DEFAULT_CONCURRENCY = { quick: 8, default: 8, complex: 4 };
+
+// ---------- fila por nível de modelo
+const gates = {};
+function gate(tier, max) {
+  const g = gates[tier] || (gates[tier] = { active: 0, q: [], max });
+  g.max = max;
+  g.waiting = () => (g.active < g.max && !g.q.length ? -1 : g.q.length);
+  return g;
+}
+function acquire(g, signal, timeoutMs) {
+  if (g.active < g.max && !g.q.length) { g.active++; return Promise.resolve(); }
+  return new Promise((resolve, reject) => {
+    const w = {};
+    const drop = (err) => { const i = g.q.indexOf(w); if (i >= 0) g.q.splice(i, 1); clearTimeout(w.t); reject(err); };
+    w.go = () => { clearTimeout(w.t); resolve(); };
+    w.t = setTimeout(() => drop(Object.assign(new Error('fila'), { code: 'queue_timeout' })), timeoutMs);
+    if (signal) signal.addEventListener('abort', () => drop(Object.assign(new Error('cancelado'), { name: 'AbortError' })), { once: true });
+    g.q.push(w);
+  });
+}
+function release(g) { const w = g.q.shift(); if (w) w.go(); else g.active = Math.max(0, g.active - 1); }
+export function _gates() { return gates; }
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  const t = setTimeout(resolve, ms);
+  if (signal) signal.addEventListener('abort', () => { clearTimeout(t); reject(Object.assign(new Error('cancelado'), { name: 'AbortError' })); }, { once: true });
+});
 
 // ---------- limites em memória (valem por instância)
 const windows = new Map();
@@ -31,7 +60,7 @@ function hit(key, max, ms, now = Date.now()) {
   return over;
 }
 const count = (key, ms, now = Date.now()) => (windows.get(key) || []).filter((t) => now - t < ms).length;
-export function _resetLimits() { windows.clear(); }
+export function _resetLimits() { windows.clear(); for (const k of Object.keys(gates)) delete gates[k]; }
 
 const json = (status, body, extra = {}) => new Response(JSON.stringify(body), {
   status,
@@ -150,30 +179,38 @@ export async function handleGenerate(request, env = (globalThis.process && proce
     body: JSON.stringify({ model, max_tokens: maxTokens, stream: true, system: built.system, messages }),
     signal: request.signal,
   });
-
-  let upstream;
-  try { upstream = await callModel([firstUser]); } catch (e) {
-    log(env, { who, task, status: 502, reason: 'rede' });
-    return json(502, { error: 'Não foi possível falar com o modelo agora. Tente de novo.' });
-  }
-  if (!upstream.ok || !upstream.body) {
-    const status = upstream.status;
-    let detail = '';
-    try { detail = (await upstream.json())?.error?.type || ''; } catch (e) {}
-    log(env, { who, task, status: 'upstream_' + status, detail });
-    if (status === 429) return json(429, { error: 'O modelo está recebendo muitas chamadas. Espere um minuto e tente de novo.', code: 'rate_limited' });
-    if (status === 529 || status === 503) return json(503, { error: 'O modelo está sobrecarregado agora. Tente de novo em instantes.' });
-    if (status === 401 || status === 403) return json(503, { error: 'O app está com um problema de configuração. Avise quem administra o site.', code: 'config' });
-    return json(502, { error: 'O modelo recusou o pedido. Tente com menos material.' });
-  }
+  const retries = Number(env.UPSTREAM_RETRIES ?? 4);
+  const retryBase = Number(env.RETRY_BASE_MS ?? 4000);
+  const g = gate(tier, Number(env[`CONCURRENCY_${tier.toUpperCase()}`]) || DEFAULT_CONCURRENCY[tier]);
+  const queueTimeout = Number(env.QUEUE_TIMEOUT_MS ?? 300_000);
 
   const enc = new TextEncoder();
   const usage = { in: 0, out: 0 };
+  const stats = { waitedMs: 0, retries: 0 };
+  // A resposta começa na hora: o navegador recebe "na fila" enquanto espera vaga ou limite do modelo.
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (o) => controller.enqueue(enc.encode(JSON.stringify(o) + '\n'));
-      let acc = '', rounds = 0, outcome = 'ok', truncated = false;
-      // Lê um stream SSE da Anthropic; devolve o motivo de parada ou lança erro.
+      let closed = false;
+      const send = (o) => { if (!closed) { try { controller.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch (e) {} } };
+      let acc = '', rounds = 0, outcome = 'ok', truncated = false, holding = false;
+      const tq = Date.now();
+      // Opens a model call, waiting politely when Anthropic answers 429/529.
+      const open = async (messages) => {
+        for (let attempt = 0; ; attempt++) {
+          const res = await callModel(messages);
+          if ((res.status === 429 || res.status === 529) && attempt < retries) {
+            try { await res.body?.cancel(); } catch (e) {}
+            stats.retries++;
+            const ra = Number(res.headers.get('retry-after'));
+            const wait = Math.min(30_000, (ra > 0 ? ra * 1000 : retryBase * 2 ** attempt) + Math.floor(Math.random() * 1000));
+            send({ stage: 'queue', reason: 'model_busy' });
+            await sleep(wait, request.signal);
+            continue;
+          }
+          return res;
+        }
+      };
+      // Reads one Anthropic SSE stream; returns the stop reason or throws.
       const pump = async (res) => {
         const reader = res.body.getReader();
         const dec = new TextDecoder();
@@ -202,13 +239,32 @@ export async function handleGenerate(request, env = (globalThis.process && proce
         acc += part;
         return finished ? stop : 'cut';
       };
+      const upstreamError = async (res) => {
+        const status = res.status;
+        let detail = '';
+        try { detail = (await res.json())?.error?.type || ''; } catch (e) {}
+        outcome = 'upstream_' + status; stats.detail = detail;
+        if (status === 429) return { error: 'Muita gente gerando agora. Espere um minuto e tente de novo.', code: 'rate_limited' };
+        if (status === 529 || status === 503) return { error: 'O modelo está sobrecarregado agora. Tente de novo em instantes.', code: 'overloaded' };
+        if (status === 401 || status === 403) return { error: 'O app está com um problema de configuração. Avise quem administra o site.', code: 'config' };
+        return { error: 'O modelo recusou o pedido. Tente com menos material.', code: 'server' };
+      };
       try {
-        let stop = await pump(upstream);
+        // Vaga por nível de modelo: evita estourar o limite de tokens por minuto da conta.
+        const ahead = g.waiting();
+        if (ahead >= 0) send({ stage: 'queue', ahead });
+        await acquire(g, request.signal, queueTimeout);
+        holding = true;
+        stats.waitedMs = Date.now() - tq;
+        let res = await open([firstUser]);
+        if (!res.ok || !res.body) { send(await upstreamError(res)); return; }
+        send({ stage: 'write' });
+        let stop = await pump(res);
         // Resposta longa cortada: o próprio servidor pede a continuação (o navegador não envia texto de assistente).
         while (stop === 'max_tokens' && built.continues && rounds < MAX_CONTINUES) {
           rounds++;
           send({ stage: 'more' });
-          const res = await callModel([firstUser, { role: 'assistant', content: acc.replace(/\s+$/, '') }, { role: 'user', content: P.CONTINUE }]);
+          res = await open([firstUser, { role: 'assistant', content: acc.replace(/\s+$/, '') }, { role: 'user', content: P.CONTINUE }]);
           if (!res.ok || !res.body) { stop = 'cut'; break; }
           acc = acc.replace(/\s+$/, '');
           stop = await pump(res);
@@ -221,13 +277,16 @@ export async function handleGenerate(request, env = (globalThis.process && proce
         } else send({ done: true, truncated });
       } catch (e) {
         if (e && e.name === 'AbortError') outcome = 'cancelado';
+        else if (e && e.code === 'queue_timeout') { outcome = 'fila_esgotada'; send({ error: 'Muita gente gerando agora. Tente de novo em alguns minutos.', code: 'busy' }); }
         else {
-          outcome = e && e.code === 'overloaded' ? 'sobrecarga' : 'interrompido';
-          try { send({ error: e && e.message === 'upstream' ? 'O modelo interrompeu a resposta. Tente de novo.' : 'A conexão com o modelo caiu. Tente de novo.', code: e && e.code === 'overloaded' ? 'overloaded' : 'network' }); } catch (x) {}
+          outcome = e && e.code === 'overloaded' ? 'sobrecarga' : e && e.message === 'upstream' ? 'interrompido' : 'rede';
+          send({ error: e && e.message === 'upstream' ? 'O modelo interrompeu a resposta. Tente de novo.' : 'Não foi possível falar com o modelo agora. Tente de novo.', code: e && e.code === 'overloaded' ? 'overloaded' : 'network' });
         }
       } finally {
-        // Sem conteúdo no log: só metadados para detectar abuso e custo.
-        log(env, { who, task, status: 200, outcome, model, tokens_in: usage.in, tokens_out: usage.out, continues: rounds, truncated, flagged_injection: flagged, leaked_canary: acc.includes(P.CANARY), ms: Date.now() - t0 });
+        if (holding) release(g);
+        // Sem conteúdo no log: só metadados para detectar abuso, custo e capacidade.
+        log(env, { who, task, status: 200, outcome, model, tokens_in: usage.in, tokens_out: usage.out, continues: rounds, truncated, queue_ms: stats.waitedMs, retries: stats.retries, detail: stats.detail, flagged_injection: flagged, leaked_canary: acc.includes(P.CANARY), ms: Date.now() - t0 });
+        closed = true;
         try { controller.close(); } catch (x) {}
       }
     },
