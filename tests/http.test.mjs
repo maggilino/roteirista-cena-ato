@@ -77,3 +77,9 @@ test('o hash da CSP bate com o script inline servido (app não quebra)', async (
   const csp = (await fetch(BASE + '/')).headers.get('content-security-policy');
   assert.ok(inline.length >= 1); for (const h of inline) assert.ok(csp.includes(h));
 });
+test('scripts locais vêm com versão no endereço (cache nunca serve código velho)', async () => {
+  const html = await (await fetch(BASE + '/')).text();
+  for (const f of ['platform.js', 'prompts.js', 'scenarios.js']) assert.match(html, new RegExp(`<script src="${f.replace('.', '\\.')}\\?v=[0-9a-f]{10}"></script>`), f);
+  const m = html.match(/platform\.js\?v=([0-9a-f]{10})/);
+  const r = await fetch(BASE + '/platform.js?v=' + m[1]); assert.equal(r.status, 200); assert.match(await r.text(), /RoteiristaAPI/);
+});

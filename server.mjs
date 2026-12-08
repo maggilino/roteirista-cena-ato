@@ -44,6 +44,16 @@ const inlineHashes = (() => {
     return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
   } catch { return []; }
 })();
+// Cada script local ganha ?v=<hash do conteúdo> no index.html: navegador nunca usa versão velha do cache.
+const versionedIndex = (() => {
+  try {
+    let html = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    html = html.replace(/<script src="([a-z0-9_-]+\.js)"><\/script>/gi, (m, f) => {
+      try { const h = createHash('sha256').update(readFileSync(path.join(ROOT, f))).digest('hex').slice(0, 10); return `<script src="${f}?v=${h}"></script>`; } catch { return m; }
+    });
+    return Buffer.from(html);
+  } catch { return null; }
+})();
 const HTTPS = TRUST_PROXY || process.env.FORCE_HSTS === '1';
 const SECURITY = {
   'content-security-policy': `default-src 'self'; script-src 'self' ${inlineHashes.join(' ')}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,
@@ -113,7 +123,8 @@ const server = http.createServer(async (req, res) => {
       'content-type': TYPES[ext] || 'application/octet-stream',
       'cache-control': rel.startsWith('/lib/') ? 'public, max-age=604800' : 'no-cache',
     });
-    res.end(req.method === 'HEAD' ? undefined : await readFile(file));
+    const body = rel === '/index.html' && versionedIndex ? versionedIndex : await readFile(file);
+    res.end(req.method === 'HEAD' ? undefined : body);
   } catch (e) {
     console.error(e);
     if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
