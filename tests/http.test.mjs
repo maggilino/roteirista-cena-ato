@@ -50,3 +50,7 @@ test('arquivos estáticos e cabeçalhos de segurança', async () => {
   assert.equal((await fetch(BASE + '/%2e%2e/server.mjs')).status, 404);
   assert.equal((await fetch(BASE + '/api/generate')).status, 405);
 });
+test('código do app é revalidado e bibliotecas ficam em cache', async () => {
+  for (const f of ['/', '/platform.js', '/scenarios.js']) assert.equal((await fetch(BASE + f)).headers.get('cache-control'), 'no-cache', f);
+  assert.match((await fetch(BASE + '/lib/pdf.min.js')).headers.get('cache-control'), /max-age=604800/);
+});
