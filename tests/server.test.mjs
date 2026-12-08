@@ -26,7 +26,7 @@ async function readStream(res) {
 }
 
 test('GET é recusado com 405', async () => { const r = await handleGenerate(req(null, {}, 'GET'), env()); assert.equal(r.status, 405); });
-test('sem chave da API responde 500 com mensagem clara', async () => { const r = await handleGenerate(req(msg()), { ...env(), ANTHROPIC_API_KEY: '' }); assert.equal(r.status, 500); assert.match((await r.json()).error, /ANTHROPIC_API_KEY/); });
+test('sem chave da API responde 503 com mensagem para o visitante', async () => { const r = await handleGenerate(req(msg()), { ...env(), ANTHROPIC_API_KEY: '' }); assert.equal(r.status, 503); const j = await r.json(); assert.equal(j.code, 'config'); assert.doesNotMatch(j.error, /ANTHROPIC/); });
 test('código de acesso ausente ou errado dá 401', async () => {
   assert.equal((await handleGenerate(req(msg()), env({ ACCESS_CODE: 'horizonte-2026' }))).status, 401);
   assert.equal((await handleGenerate(req(msg(), { 'x-access-code': 'errado' }), env({ ACCESS_CODE: 'horizonte-2026' }))).status, 401);

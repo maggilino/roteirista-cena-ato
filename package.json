@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.mjs",
     "check": "node --check server.mjs && node --check core/generate.mjs && node --check public/platform.js",
-    "test": "node --test tests/server.test.mjs tests/logic.test.mjs",
+    "test": "node --test tests/server.test.mjs tests/logic.test.mjs tests/http.test.mjs",
     "test:e2e": "python3 tests/e2e.py"
   }
 }

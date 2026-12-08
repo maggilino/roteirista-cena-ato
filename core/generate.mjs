@@ -56,9 +56,14 @@ function validate(body) {
   return null;
 }
 
+export const LIMITS = { MAX_BODY_BYTES };
+
 export async function handleGenerate(request, env = (globalThis.process && process.env) || {}) {
   if (request.method !== 'POST') return json(405, { error: 'Use POST.' });
-  if (!env.ANTHROPIC_API_KEY) return json(500, { error: 'Servidor sem ANTHROPIC_API_KEY configurada.' });
+  if (!env.ANTHROPIC_API_KEY) {
+    if (env.LOG_ERRORS !== '0') console.error('config: ANTHROPIC_API_KEY ausente');
+    return json(503, { error: 'O app ainda não foi configurado para gerar roteiros. Avise quem administra o site.', code: 'config' });
+  }
 
   if (env.ACCESS_CODE && !safeEqual(request.headers.get('x-access-code'), env.ACCESS_CODE)) {
     return json(401, { error: 'Código de acesso inválido.', code: 'access' });
@@ -77,6 +82,7 @@ export async function handleGenerate(request, env = (globalThis.process && proce
     if (raw.length > MAX_BODY_BYTES) return json(413, { error: 'Pedido grande demais.' });
     body = JSON.parse(raw);
   } catch (e) {
+    if (e && e.tooLarge) return json(413, { error: 'Pedido grande demais.' });
     return json(400, { error: 'Pedido inválido.' });
   }
   const problem = validate(body);
@@ -125,7 +131,7 @@ export async function handleGenerate(request, env = (globalThis.process && proce
     if (env.LOG_ERRORS !== '0') console.error('anthropic', status, detail);
     if (status === 429) return json(429, { error: 'O modelo está recebendo muitas chamadas. Espere um minuto e tente de novo.', code: 'rate_limited' });
     if (status === 529 || status === 503) return json(503, { error: 'O modelo está sobrecarregado agora. Tente de novo em instantes.' });
-    if (status === 401 || status === 403) return json(500, { error: 'Chave da API inválida no servidor.' });
+    if (status === 401 || status === 403) return json(503, { error: 'O app está com um problema de configuração. Avise quem administra o site.', code: 'config' });
     return json(502, { error: 'O modelo recusou o pedido. Tente com menos material.' });
   }
 

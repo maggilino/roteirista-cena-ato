@@ -114,3 +114,18 @@
 
   window.claude = Object.freeze({ use: async (name) => (name === 'sample' ? sample : name === 'downloads' ? downloads : null) });
 })();
+
+// Aviso na tela inicial quando o servidor ainda não foi configurado para gerar.
+(() => {
+  const warn = () => fetch('/healthz', { cache: 'no-store' }).then((r) => r.json()).then((h) => {
+    if (h && h.configured === false && !document.getElementById('cfgWarn')) {
+      const box = document.querySelector('#vCreate .hero');
+      if (!box) return;
+      const d = document.createElement('div');
+      d.id = 'cfgWarn'; d.className = 'alert info'; d.setAttribute('role', 'status');
+      d.textContent = 'Este site ainda está sendo configurado: dá para ver os exemplos, mas gerar roteiros novos ainda não funciona.';
+      box.appendChild(d);
+    }
+  }).catch(() => {});
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warn); else warn();
+})();
